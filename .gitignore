@@ -1,0 +1,96 @@
+# ==========================================
+# SHAN — Git Ignore
+# ==========================================
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist-python/
+build-python/
+*.egg-info/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+dist/
+.cache/
+.vite/
+coverage/
+
+# Tauri / Rust
+target/
+src-tauri/target/
+*.rs.bk
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# Application data
+data/
+storage/
+logs/
+*.log
+
+# IDE and editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Graphify generated files
+graphify-out/
+GRAPH_REPORT.md
+graph.json
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.old
+
+# Test artifacts
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Build and installer outputs
+release/
+artifacts/
+*.msi
+*.exe
+*.dmg
+*.AppImage
+
+# Local configuration
+.local/
+.local-config/
