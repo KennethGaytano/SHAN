@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHAN Knowledge Graph</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --fg: #e6edf3;
+            --muted: #8b949e;
+            --accent: #58a6ff;
+            --accent-hover: #79b8ff;
+            --node-stroke: #ffffff;
+            --link-color: #30363d;
+            --link-hover: #58a6ff;
+            --tooltip-bg: #161b22;
+            --tooltip-border: #30363d;
+            --community-0: #58a6ff;
+            --community-1: #f78166;
+            --community-2: #3fb950;
+            --community-3: #a371f7;
+            --community-4: #d29922;
+        }
+
+        @media (prefers-color-scheme: light) {
+            :root {
+                --bg: #ffffff;
+                --fg: #24292f;
+                --muted: #656d76;
+                --accent: #0969da;
+                --accent-hover: #0550ae;
+                --node-stroke: #ffffff;
+                --link-color: #d0d7de;
+                --link-hover: #0969da;
+                --tooltip-bg: #f6f8fa;
+                --tooltip-border: #d0d7de;
+            }
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            padding: 16px 24px;
+            border-bottom: 1px solid var(--tooltip-border);
+            background: var(--bg);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .header-content {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        .stats {
+            display: flex;
+            gap: 24px;
+            font-size: 0.875rem;
+            color: var(--muted);
+        }
+
+        .stat strong {
+            color: var(--fg);
+        }
+
+        .controls {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        button {
+            padding: 6px 12px;
+            border: 1px solid var(--tooltip-border);
+            border-radius: 6px;
+            background: var(--tooltip-bg);
+            color: var(--fg);
+            font-size: 0.875rem;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        button:hover {
+            background: var(--tooltip-border);
+            border-color: var(--accent);
+        }
+
+        button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        button.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: white;
+        }
+
+        main {
+            flex: 1;
+            position: relative;
+        }
+
+        #viz {
+            width: 100%;
+            height: calc(100vh - 72px);
+        }
+
+        .tooltip {
+            position: fixed;
+            pointer-events: none;
+            padding: 12px 16px;
+            background: var(--tooltip-bg);
+            border: 1px solid var(--tooltip-border);
+            border-radius: 8px;
+            font-size: 0.8125rem;
+            line-height: 1.5;
+            max-width: 320px;
+            z-index: 100;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+            opacity: 0;
+            transition: opacity 0.15s ease;
+        }
+
+        .tooltip.visible {
+            opacity: 1;
+        }
+
+        .tooltip-title {
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--fg);
+        }
+
+        .tooltip-meta {
+            color: var(--muted);
+            font-size: 0.75rem;
+        }
+
+        .tooltip-community {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-top: 8px;
+        }
+
+        .node {
+            cursor: pointer;
+        }
+
+        .node circle {
+            fill: var(--community-0);
+            stroke: var(--node-stroke);
+            stroke-width: 1.5px;
+            transition: r 0.15s ease, stroke-width 0.15s ease;
+        }
+
+        .node:hover circle,
+        .node.highlighted circle {
+            r: 14px;
+            stroke-width: 3px;
+            stroke: var(--accent);
+        }
+
+        .node text {
+            font-size: 11px;
+            pointer-events: none;
+            fill: var(--fg);
+            text-anchor: middle;
+            dominant-baseline: middle;
+            alignment-baseline: middle;
+        }
+
+        .node.community-0 circle { fill: var(--community-0); }
+        .node.community-1 circle { fill: var(--community-1); }
+        .node.community-2 circle { fill: var(--community-2); }
+        .node.community-3 circle { fill: var(--community-3); }
+        .node.community-4 circle { fill: var(--community-4); }
+
+        .link {
+            stroke: var(--link-color);
+            stroke-opacity: 0.6;
+            stroke-width: 1.5px;
+            transition: stroke 0.15s ease, stroke-opacity 0.15s ease, stroke-width 0.15s ease;
+        }
+
+        .link:hover,
+        .link.highlighted {
+            stroke: var(--link-hover);
+            stroke-opacity: 1;
+            stroke-width: 3px;
+        }
+
+        .link.inferred {
+            stroke-dasharray: 4,4;
+        }
+
+        .legend {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            background: var(--tooltip-bg);
+            border: 1px solid var(--tooltip-border);
+            border-radius: 8px;
+            padding: 16px;
+            font-size: 0.75rem;
+            z-index: 50;
+        }
+
+        .legend-title {
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--fg);
+        }
+
+        .legend-items {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-swatch {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 2px solid var(--node-stroke);
+        }
+
+        .legend-swatch-0 { background: var(--community-0); }
+        .legend-swatch-1 { background: var(--community-1); }
+        .legend-swatch-2 { background: var(--community-2); }
+        .legend-swatch-3 { background: var(--community-3); }
+        .legend-swatch-4 { background: var(--community-4); }
+
+        .search-container {
+            position: fixed;
+            top: 90px;
+            left: 24px;
+            z-index: 50;
+        }
+
+        .search-input {
+            padding: 10px 14px;
+            border: 1px solid var(--tooltip-border);
+            border-radius: 8px;
+            background: var(--tooltip-bg);
+            color: var(--fg);
+            font-size: 0.875rem;
+            width: 280px;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.15);
+        }
+
+        .search-results {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            margin-top: 4px;
+            background: var(--tooltip-bg);
+            border: 1px solid var(--tooltip-border);
+            border-radius: 8px;
+            max-height: 240px;
+            overflow-y: auto;
+            display: none;
+            z-index: 60;
+        }
+
+        .search-results.visible {
+            display: block;
+        }
+
+        .search-result {
+            padding: 10px 14px;
+            cursor: pointer;
+            border-bottom: 1px solid var(--tooltip-border);
+            transition: background 0.1s ease;
+        }
+
+        .search-result:last-child {
+            border-bottom: none;
+        }
+
+        .search-result:hover,
+        .search-result.selected {
+            background: var(--tooltip-border);
+        }
+
+        .search-result-name {
+            font-weight: 500;
+            color: var(--fg);
+        }
+
+        .search-result-community {
+            font-size: 0.7rem;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        @media (max-width: 768px) {
+            .header-content {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .stats {
+                flex-wrap: wrap;
+            }
+            .search-container {
+                position: static;
+                margin: 16px;
+            }
+            .search-input {
+                width: 100%;
+            }
+            .legend {
+                position: static;
+                margin: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <h1>SHAN Knowledge Graph</h1>
+            <div class="stats">
+                <span class="stat"><strong>32</strong> nodes</span>
+                <span class="stat"><strong>36</strong> edges</span>
+                <span class="stat"><strong>1</strong> hyperedge</span>
+                <span class="stat"><strong>5</strong> communities</span>
+            </div>
+            <div class="controls">
+                <button id="btn-reset" title="Reset view">Reset View</button>
+                <button id="btn-toggle-labels" class="active" title="Toggle labels">Labels</button>
+                <button id="btn-toggle-inferred" class="active" title="Toggle inferred edges">Inferred</button>
+            </div>
+        </div>
+    </header>
+
+    <div class="search-container">
+        <input type="text" class="search-input" id="search-input" placeholder="Search nodes..." autocomplete="off">
+        <div class="search-results" id="search-results"></div>
+    </div>
+
+    <main>
+        <svg id="viz"></svg>
+    </main>
+
+    <div class="tooltip" id="tooltip"></div>
+
+    <div class="legend" role="region" aria-label="Communities">
+        <div class="legend-title">Communities</div>
+        <div class="legend-items">
+            <div class="legend-item"><span class="legend-swatch legend-swatch-0"></span><span>Project Docs &amp; Phases</span></div>
+            <div class="legend-item"><span class="legend-swatch legend-swatch-1"></span><span>Eight-Agent System</span></div>
+            <div class="legend-item"><span class="legend-swatch legend-swatch-2"></span><span>Frontend Stack</span></div>
+            <div class="legend-item"><span class="legend-swatch legend-swatch-3"></span><span>Backend Stack</span></div>
+            <div class="legend-item"><span class="legend-swatch legend-swatch-4"></span><span>Execution Patterns</span></div>
+        </div>
+    </div>
+
+    <script>
+        // ===== GRAPH DATA =====
+        const graphData = {
+          "nodes": [
+            {"id": "shan_project_progress", "label": "SHAN Project Progress", "file_type": "document", "community": 0},
+            {"id": "shan_readme", "label": "SHAN README", "file_type": "document", "community": 0},
+            {"id": "shan_master_prompt", "label": "SHAN MASTER PROJECT PROMPT", "file_type": "document", "community": 0},
+            {"id": "manager_agent", "label": "Manager Agent", "file_type": "concept", "community": 1},
+            {"id": "researcher_agent", "label": "Researcher Agent", "file_type": "concept", "community": 1},
+            {"id": "coder_agent", "label": "Coder Agent", "file_type": "concept", "community": 1},
+            {"id": "debugger_agent", "label": "Debugger Agent", "file_type": "concept", "community": 1},
+            {"id": "designer_agent", "label": "Designer Agent", "file_type": "concept", "community": 1},
+            {"id": "tester_agent", "label": "Tester Agent", "file_type": "concept", "community": 1},
+            {"id": "reviewer_agent", "label": "Reviewer Agent", "file_type": "concept", "community": 1},
+            {"id": "writer_agent", "label": "Writer Agent", "file_type": "concept", "community": 1},
+            {"id": "free_llmapi", "label": "FreeLLMAPI", "file_type": "concept", "community": 1},
+            {"id": "tauri2", "label": "Tauri 2", "file_type": "concept", "community": 2},
+            {"id": "react_typescript", "label": "React and TypeScript", "file_type": "concept", "community": 2},
+            {"id": "vite", "label": "Vite", "file_type": "concept", "community": 2},
+            {"id": "sqlite", "label": "SQLite", "file_type": "concept", "community": 3},
+            {"id": "sqlalchemy", "label": "SQLAlchemy", "file_type": "concept", "community": 3},
+            {"id": "fastapi", "label": "FastAPI", "file_type": "concept", "community": 3},
+            {"id": "websocket", "label": "WebSockets", "file_type": "concept", "community": 3},
+            {"id": "sequential_execution", "label": "Sequential Execution", "file_type": "concept", "community": 4},
+            {"id": "parallel_execution", "label": "Parallel Execution", "file_type": "concept", "community": 4},
+            {"id": "phase_0", "label": "Phase 0: Claude Code MCP Development Setup", "file_type": "concept", "community": 0},
+            {"id": "phase_1", "label": "Phase 1: Project Foundation", "file_type": "concept", "community": 0},
+            {"id": "phase_2", "label": "Phase 2: FreeLLMAPI Integration", "file_type": "concept", "community": 0},
+            {"id": "phase_3", "label": "Phase 3: Eight-Agent System", "file_type": "concept", "community": 0},
+            {"id": "phase_4", "label": "Phase 4: Manager and Orchestrator", "file_type": "concept", "community": 0},
+            {"id": "phase_5", "label": "Phase 5: Sequential and Parallel Execution", "file_type": "concept", "community": 0},
+            {"id": "phase_6", "label": "Phase 6: Database and Memory", "file_type": "concept", "community": 0},
+            {"id": "phase_7", "label": "Phase 7: Desktop UI", "file_type": "concept", "community": 0},
+            {"id": "phase_8", "label": "Phase 8: Internal MCP and Tool Integration", "file_type": "concept", "community": 0},
+            {"id": "phase_9", "label": "Phase 9: Testing and Optimization", "file_type": "concept", "community": 0},
+            {"id": "phase_10", "label": "Phase 10: Windows Packaging", "file_type": "concept", "community": 0}
+          ],
+          "edges": [
+            {"source": "manager_agent", "target": "researcher_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "coder_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "debugger_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "designer_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "tester_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "reviewer_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "writer_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "manager_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "researcher_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "coder_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "debugger_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "designer_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "tester_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "reviewer_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "shan_master_prompt", "target": "writer_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "manager_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "researcher_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "coder_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "debugger_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "designer_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "tester_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "reviewer_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "readme", "target": "writer_agent", "relation": "references", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "tauri2", "target": "react_typescript", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "tauri2", "target": "vite", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "fastapi", "target": "websocket", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "fastapi", "target": "sqlite", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "fastapi", "target": "sqlalchemy", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "free_llmapi", "target": "manager_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "free_llmapi", "target": "coder_agent", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "sequential_execution", "target": "parallel_execution", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.85, "weight": 1.0},
+            {"source": "sqlite", "target": "sqlalchemy", "relation": "semantically_similar_to", "confidence": "INFERRED", "confidence_score": 0.85, "weight": 1.0},
+            {"source": "manager_agent", "target": "sequential_execution", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "parallel_execution", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "free_llmapi", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0},
+            {"source": "manager_agent", "target": "sqlite", "relation": "conceptually_related_to", "confidence": "EXTRACTED", "confidence_score": 1.0, "weight": 1.0}
+          ],
+          "hyperedges": [
+            {
+              "id": "eight_agent_system",
+              "label": "Eight Agent System",
+              "nodes": ["manager_agent", "researcher_agent", "coder_agent", "debugger_agent", "designer_agent", "tester_agent", "reviewer_agent", "writer_agent"],
+              "relation": "implement",
+              "confidence": "EXTRACTED",
+              "confidence_score": 1.0
+            }
+          ]
+        };
+
+        // ===== SETUP =====
+        const svg = d3.select("#viz");
+        const width = document.getElementById("viz").clientWidth;
+        const height = document.getElementById("viz").clientHeight;
+
+        const container = svg.append("g");
+        const linkLayer = container.append("g").attr("class", "links");
+        const nodeLayer = container.append("g").attr("class", "nodes");
+
+        const tooltip = d3.select("#tooltip");
+        const searchInput = d3.select("#search-input");
+        const searchResults = d3.select("#search-results");
+
+        // ===== NODE/EDGE MAPS =====
+        const nodeMap = new Map(graphData.nodes.map(n => [n.id, n]));
+        const adj = new Map();
+        graphData.nodes.forEach(n => adj.set(n.id, new Set()));
+        graphData.edges.forEach(e => {
+            adj.get(e.source).add(e.target);
+            adj.get(e.target).add(e.source);
+        });
+
+        // ===== SIMULATION =====
+        const simulation = d3.forceSimulation(graphData.nodes)
+            .force("link", d3.forceLink(graphData.edges).id(d => d.id).distance(100).strength(0.7))
+            .force("charge", d3.forceManyBody().strength(-400))
+            .force("center", d3.forceCenter(width / 2, height / 2))
+            .force("collision", d3.forceCollide().radius(d => 12 + (d.label?.length || 0) * 1.5).strength(0.8))
+            .force("x", d3.forceX(width / 2).strength(0.05))
+            .force("y", d3.forceY(height / 2).strength(0.05))
+            .alphaDecay(0.02)
+            .velocityDecay(0.4);
+
+        // ===== RENDER LINKS =====
+        const link = linkLayer.selectAll(".link")
+            .data(graphData.edges)
+            .enter().append("line")
+            .attr("class", d => `link ${d.confidence === "INFERRED" ? "inferred" : ""}`)
+            .attr("data-source", d => d.source)
+            .attr("data-target", d => d.target);
+
+        // ===== RENDER NODES =====
+        const node = nodeLayer.selectAll(".node")
+            .data(graphData.nodes)
+            .enter().append("g")
+            .attr("class", d => `node community-${d.community}`)
+            .attr("data-id", d => d.id)
+            .call(d3.drag()
+                .on("start", dragStarted)
+                .on("drag", dragged)
+                .on("end", dragEnded));
+
+        node.append("circle")
+            .attr("r", d => Math.max(8, 6 + (d.label?.length || 0) * 0.8));
+
+        node.append("text")
+            .text(d => d.label)
+            .attr("class", "node-label");
+
+        // ===== TOOLTIP =====
+        function showTooltip(event, d) {
+            const neighbors = Array.from(adj.get(d.id) || []).slice(0, 10).map(n => nodeMap.get(n)?.label || n).join(", ");
+            tooltip.html(`
+                <div class="tooltip-title">${d.label}</div>
+                <div class="tooltip-meta">ID: ${d.id}</div>
+                <div class="tooltip-meta">Type: ${d.file_type}</div>
+                <div class="tooltip-meta">Community: ${d.community}</div>
+                <div class="tooltip-meta">Connections: ${(adj.get(d.id) || []).size}</div>
+                ${neighbors ? `<div class="tooltip-meta">Neighbors: ${neighbors}${adj.get(d.id).size > 10 ? "…" : ""}</div>` : ""}
+                <span class="tooltip-community" style="background: var(--community-${d.community});">Community ${d.community}</span>
+            `).classed("visible", true);
+            positionTooltip(event);
+        }
+
+        function hideTooltip() {
+            tooltip.classed("visible", false);
+        }
+
+        function positionTooltip(event) {
+            const rect = tooltip.node().getBoundingClientRect();
+            let x = event.clientX + 16;
+            let y = event.clientY - rect.height - 16;
+            if (x + rect.width > window.innerWidth - 16) x = event.clientX - rect.width - 16;
+            if (y < 16) y = event.clientY + 16;
+            tooltip.style("left", x + "px").style("top", y + "px");
+        }
+
+        // ===== INTERACTIONS =====
+        node.on("mouseenter", (event, d) => {
+            highlightNode(d.id);
+            showTooltip(event, d);
+        })
+        .on("mousemove", event => positionTooltip(event))
+        .on("mouseleave", (event, d) => {
+            unhighlightAll();
+            hideTooltip();
+        })
+        .on("click", (event, d) => {
+            event.stopPropagation();
+            centerOnNode(d.id);
+        });
+
+        link.on("mouseenter", (event, d) => {
+            highlightLink(d.source.id || d.source, d.target.id || d.target);
+        })
+        .on("mouseleave", () => unhighlightAll());
+
+        // ===== HIGHLIGHT =====
+        function highlightNode(nodeId) {
+            const neighbors = adj.get(nodeId) || new Set();
+            node.classed("highlighted", d => d.id === nodeId || neighbors.has(d.id));
+            link.classed("highlighted", d => d.source.id === nodeId || d.target.id === nodeId ||
+                (d.source.id && neighbors.has(d.source.id)) || (d.target.id && neighbors.has(d.target.id)));
+        }
+
+        function highlightLink(sourceId, targetId) {
+            node.classed("highlighted", d => d.id === sourceId || d.id === targetId);
+            link.classed("highlighted", d => (d.source.id === sourceId && d.target.id === targetId) ||
+                (d.source.id === targetId && d.target.id === sourceId));
+        }
+
+        function unhighlightAll() {
+            node.classed("highlighted", false);
+            link.classed("highlighted", false);
+        }
+
+        // ===== CENTER ON NODE =====
+        function centerOnNode(nodeId) {
+            const targetNode = graphData.nodes.find(n => n.id === nodeId);
+            if (!targetNode) return;
+            const tx = width / 2 - targetNode.x;
+            const ty = height / 2 - targetNode.y;
+            container.transition().duration(500)
+                .attr("transform", `translate(${tx},${ty}) scale(1.5)`);
+        }
+
+        // ===== DRAG =====
+        function dragStarted(event, d) {
+            if (!event.active) simulation.alphaTarget(0.3).restart();
+            d.fx = d.x;
+            d.fy = d.y;
+        }
+
+        function dragged(event, d) {
+            d.fx = event.x;
+            d.fy = event.y;
+        }
+
+        function dragEnded(event, d) {
+            if (!event.active) simulation.alphaTarget(0);
+            d.fx = null;
+            d.fy = null;
+        }
+
+        // ===== TICK =====
+        simulation.on("tick", () => {
+            link
+                .attr("x1", d => d.source.x)
+                .attr("y1", d => d.source.y)
+                .attr("x2", d => d.target.x)
+                .attr("y2", d => d.target.y);
+
+            node.attr("transform", d => `translate(${d.x},${d.y})`);
+        });
+
+        // ===== CONTROLS =====
+        let showLabels = true;
+        let showInferred = true;
+
+        d3.select("#btn-toggle-labels").on("click", function() {
+            showLabels = !showLabels;
+            node.select("text").style("display", showLabels ? null : "none");
+            d3.select(this).classed("active", showLabels);
+        });
+
+        d3.select("#btn-toggle-inferred").on("click", function() {
+            showInferred = !showInferred;
+            link.filter(d => d.confidence === "INFERRED").style("display", showInferred ? null : "none");
+            d3.select(this).classed("active", showInferred);
+        });
+
+        d3.select("#btn-reset").on("click", function() {
+            container.transition().duration(500)
+                .attr("transform", "translate(0,0) scale(1)");
+            simulation.alpha(0.5).restart();
+        });
+
+        // ===== SEARCH =====
+        let searchIndex = 0;
+
+        searchInput.on("input", function() {
+            const query = this.value.toLowerCase().trim();
+            if (!query) {
+                searchResults.classed("visible", false);
+                return;
+            }
+            const matches = graphData.nodes
+                .filter(n => n.label.toLowerCase().includes(query) || n.id.toLowerCase().includes(query))
+                .slice(0, 20);
+            searchIndex = 0;
+            renderSearchResults(matches);
+        });
+
+        searchInput.on("keydown", function(event) {
+            const items = searchResults.selectAll(".search-result").nodes();
+            if (!items.length) return;
+            if (event.key === "ArrowDown") {
+                event.preventDefault();
+                searchIndex = (searchIndex + 1) % items.length;
+                updateSearchSelection(items);
+            } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                searchIndex = (searchIndex - 1 + items.length) % items.length;
+                updateSearchSelection(items);
+            } else if (event.key === "Enter" && items[searchIndex]) {
+                const nodeId = items[searchIndex].dataset.id;
+                centerOnNode(nodeId);
+                highlightNode(nodeId);
+                searchResults.classed("visible", false);
+                searchInput.property("value", "");
+            } else if (event.key === "Escape") {
+                searchResults.classed("visible", false);
+                searchInput.property("value", "");
+            }
+        });
+
+        function renderSearchResults(matches) {
+            if (!matches.length) {
+                searchResults.classed("visible", false);
+                return;
+            }
+            searchResults.html("").classed("visible", true);
+            matches.forEach((n, i) => {
+                searchResults.append("div")
+                    .attr("class", "search-result" + (i === 0 ? " selected" : ""))
+                    .attr("data-id", n.id)
+                    .html(`<div class="search-result-name">${n.label}</div><div class="search-result-community">Community ${n.community} · ${n.file_type}</div>`)
+                    .on("click", () => {
+                        centerOnNode(n.id);
+                        highlightNode(n.id);
+                        searchResults.classed("visible", false);
+                        searchInput.property("value", "");
+                    });
+            });
+        }
+
+        function updateSearchSelection(items) {
+            items.forEach((el, i) => el.classList.toggle("selected", i === searchIndex));
+            if (items[searchIndex]) items[searchIndex].scrollIntoView({ block: "nearest" });
+        }
+
+        // Close search on outside click
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest(".search-container")) {
+                searchResults.classed("visible", false);
+            }
+        });
+
+        // ===== RESIZE =====
+        window.addEventListener("resize", () => {
+            const newWidth = document.getElementById("viz").clientWidth;
+            const newHeight = document.getElementById("viz").clientHeight;
+            simulation.force("center", d3.forceCenter(newWidth / 2, newHeight / 2));
+            simulation.alpha(0.3).restart();
+        });
+
+        // ===== INITIAL KICK =====
+        simulation.alpha(0.8).restart();
+    </script>
+</body>
+</html>

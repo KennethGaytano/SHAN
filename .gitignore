@@ -67,9 +67,9 @@ logs/
 Thumbs.db
 
 # Graphify generated files
-graphify-out/
-GRAPH_REPORT.md
-graph.json
+# graphify-out/
+# GRAPH_REPORT.md
+# graph.json
 
 # Temporary files
 tmp/
